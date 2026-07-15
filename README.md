@@ -2,7 +2,7 @@
 
 A browser-based life simulation where household choices feed a shared city economy.
 
-Control Alex and Sam directly, walk around their apartment and Bellweather, queue activities, apply for jobs, work shifts, shop, borrow, save, and change public policy. Autonomous households and firms keep labor, goods, prices, wages, inventory, taxes, and credit moving around the player.
+Control Alex and Sam independently, plan simultaneous activities, leave one person at home while the other crosses Bellweather, take separate jobs, work shifts, shop, borrow, save, and change public policy. Autonomous households and firms keep labor, goods, prices, wages, inventory, taxes, and credit moving around the player.
 
 ## Play
 
@@ -19,7 +19,7 @@ Then visit `http://localhost:5173`.
 - Click the ground to move.
 - Click highlighted objects and choose **Do it** to queue activities.
 - Use WASD or arrow keys for direct movement.
-- Select Alex or Sam from the household panel.
+- Select Alex or Sam from the household panel; the other person keeps moving and completing their own queue.
 - Use the city map to travel between home, workplaces, shops, the bank, cinema, and city hall.
 - Pause or change simulation speed from the top-right controls.
 

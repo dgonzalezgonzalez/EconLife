@@ -31,6 +31,22 @@ test("browser smoke: control household, use city economy, save and reload", asyn
     const pixels = await canvas.screenshot({ path: join(process.cwd(), "tests", "artifacts", "desktop-home.png") });
     assert.ok(pixels.length > 5000, "canvas screenshot should contain rendered pixels");
 
+    await page.getByRole("button", { name: "3x" }).click();
+    await clickWorld(page, 810, 175);
+    await page.getByRole("button", { name: "Do it" }).click();
+    await page.getByRole("button", { name: /Sam/ }).click();
+    await clickWorld(page, 795, 405);
+    await page.getByRole("button", { name: "Do it" }).click();
+    await page.waitForTimeout(5000);
+    await page.getByTitle("Save game").click();
+    const parallelState = await page.evaluate(() => JSON.parse(localStorage.getItem("econlife.save.v2")).game);
+    const alex = parallelState.characters.find(person => person.id === "alex");
+    const sam = parallelState.characters.find(person => person.id === "sam");
+    assert.equal(alex.queue.length, 0, "Alex sleep should complete while Sam is selected");
+    assert.equal(sam.queue.length, 0, "Sam study should complete independently");
+    assert.ok(alex.needs.energy > 90, "sleep should restore Alex energy");
+    assert.ok(sam.skill > 1.08, "Sam should gain skill while Alex action also progresses");
+
     await page.getByRole("button", { name: /Sam/ }).click();
     await page.getByRole("button", { name: /City map/ }).click();
     await assert.doesNotReject(page.getByRole("heading", { name: "Bellweather" }).waitFor());
@@ -46,7 +62,7 @@ test("browser smoke: control household, use city economy, save and reload", asyn
 
     await clickWorld(page, 745, 400);
     await page.getByRole("button", { name: "Do it" }).click();
-    await assert.doesNotReject(page.getByText(/Shift complete/).waitFor({ timeout: 7000 }));
+    await assert.doesNotReject(page.getByText(/finished a shift/).waitFor({ timeout: 7000 }));
 
     await page.getByRole("button", { name: /City map/ }).click();
     await clickWorld(page, 205, 182);
@@ -63,7 +79,7 @@ test("browser smoke: control household, use city economy, save and reload", asyn
     await page.getByRole("button", { name: "Economy" }).click();
     await assert.doesNotReject(page.getByText("GDP today").waitFor());
     await page.getByRole("button", { name: "News" }).click();
-    await assert.doesNotReject(page.getByText(/Shift complete/).waitFor());
+    await assert.doesNotReject(page.getByText(/finished a shift/).waitFor());
 
     const accessibility = await new AxeBuilder({ page }).analyze();
     const serious = accessibility.violations.filter(item => ["serious", "critical"].includes(item.impact));
@@ -104,4 +120,3 @@ function createStaticServer() {
     }
   });
 }
-

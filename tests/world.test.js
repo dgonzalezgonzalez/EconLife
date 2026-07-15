@@ -32,3 +32,20 @@ test("clock presents readable game time", () => {
   assert.equal(formatClock(480), "8:00 AM");
   assert.equal(formatClock(13 * 60 + 5), "1:05 PM");
 });
+
+test("household members own independent queues, locations, jobs, and energy", () => {
+  const game = createGameState(createInitialState());
+  const [alex, sam] = game.characters;
+  alex.queue.push({ label: "Sleep" });
+  alex.location = "home";
+  alex.jobFirmId = "f2";
+  sam.queue.push({ label: "Study" });
+  sam.location = "city";
+  sam.jobFirmId = "f4";
+  assert.equal(alex.queue.length, 1);
+  assert.equal(sam.queue.length, 1);
+  assert.notEqual(alex.location, sam.location);
+  assert.notEqual(alex.jobFirmId, sam.jobFirmId);
+  assert.ok(Number.isFinite(alex.needs.energy));
+  assert.ok(Number.isFinite(sam.needs.energy));
+});

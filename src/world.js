@@ -77,6 +77,7 @@ function exitObject() {
 export function createGameState(economy) {
   const base = economy.households.find(item => item.id === economy.playerId).needs;
   return {
+    schemaVersion: 3,
     activeId: "alex",
     clock: 8 * 60,
     paused: false,
@@ -84,7 +85,6 @@ export function createGameState(economy) {
     location: "home",
     hoverId: null,
     selectedObjectId: null,
-    queue: [],
     characters: [
       character("alex", "Alex", "#ffd166", 410, 260, base),
       character("sam", "Sam", "#ef476f", 510, 285, { hunger: base.hunger - 8, comfort: base.comfort + 6, joy: base.joy + 3 })
@@ -94,7 +94,14 @@ export function createGameState(economy) {
 }
 
 function character(id, name, color, x, y, needs) {
-  return { id, name, color, x, y, targetX: x, targetY: y, needs: { ...needs }, skill: id === "alex" ? 0.96 : 1.08, busy: null };
+  return {
+    id, name, color, x, y, targetX: x, targetY: y,
+    location: "home", queue: [],
+    needs: { energy: id === "alex" ? 76 : 70, ...needs },
+    skill: id === "alex" ? 0.96 : 1.08,
+    jobFirmId: null, wage: 0, employedDays: 0,
+    busy: null
+  };
 }
 
 export function activeCharacter(game) {

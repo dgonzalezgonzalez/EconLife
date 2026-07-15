@@ -5,10 +5,10 @@
 };
 
 const FIRM_BLUEPRINTS = [
-  ["Basil & Bean", "food", 17, 16],
-  ["Gridlight Co-op", "energy", 21, 12],
-  ["Arcade Civic", "leisure", 19, 10],
-  ["Corner Grocer", "food", 15, 10],
+  ["Harvest Market", "food", 17, 16],
+  ["Volt Works", "energy", 21, 12],
+  ["Neon Cinema", "leisure", 19, 10],
+  ["Daily Grind", "food", 15, 10],
   ["Sunline Repair", "energy", 18, 9],
   ["Theatre Works", "leisure", 16, 8]
 ];
@@ -154,11 +154,17 @@ export function resolveGoodsMarket(state) {
 }
 
 export function updatePrices(state) {
-  for (const firm of state.firms) {
-    const good = state.goods[firm.good];
-    const stockPressure = firm.inventory < 8 ? 0.08 : firm.inventory > 35 ? -0.05 : 0;
-    const demandPressure = firm.lastDemand > firm.lastProduction ? 0.05 : -0.01;
+  for (const [goodId, good] of Object.entries(state.goods)) {
+    const sellers = state.firms.filter(firm => firm.good === goodId);
+    const inventory = sellers.reduce((sum, firm) => sum + firm.inventory, 0);
+    const targetInventory = sellers.length * 18;
+    const demand = sellers.reduce((sum, firm) => sum + firm.lastDemand, 0);
+    const production = sellers.reduce((sum, firm) => sum + firm.lastProduction, 0);
+    const stockPressure = inventory < targetInventory * 0.45 ? 0.08 : inventory > targetInventory * 1.8 ? -0.05 : 0;
+    const demandPressure = demand > production ? 0.05 : -0.01;
     good.price = clamp(round2(good.price * (1 + stockPressure + demandPressure)), good.basePrice * 0.55, good.basePrice * 2.4);
+  }
+  for (const firm of state.firms) {
     firm.wage = clamp(round2(firm.wage * (firm.cash > 600 ? 1.01 : 0.985)), 10, 42);
   }
 }

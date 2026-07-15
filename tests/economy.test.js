@@ -59,3 +59,16 @@ test("economy runs 365 days without impossible negative cash or dead market lock
   assert.ok(state.firms.some(firm => firm.workers.length > 0));
   assert.ok(state.stats.priceIndex > 0);
 });
+
+test("market prices do not depend on firm array order", () => {
+  const forward = createInitialState();
+  forward.firms.forEach((firm, index) => { firm.inventory = 3 + index; firm.lastDemand = 8 - index; firm.lastProduction = 1; });
+  const reversed = structuredClone(forward);
+  reversed.firms.reverse();
+  updatePrices(forward);
+  updatePrices(reversed);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(forward.goods).map(([id, good]) => [id, good.price])),
+    Object.fromEntries(Object.entries(reversed.goods).map(([id, good]) => [id, good.price]))
+  );
+});

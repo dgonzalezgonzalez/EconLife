@@ -123,7 +123,7 @@ function selectObject(target) {
 
 function queueAction(target) {
   const person = activeCharacter(game);
-  game.queue.push({ objectId: target.id, characterId: person.id, label: target.verb, duration: target.minutes, phase: "walking", progress: 0 });
+  person.queue.push({ objectId: target.id, characterId: person.id, label: target.verb, duration: target.minutes, phase: "walking", progress: 0 });
   person.targetX = clamp(target.x + target.w / 2, 50, WORLD_WIDTH - 50);
   person.targetY = clamp(target.y + target.h + 34, 95, WORLD_HEIGHT - 40);
   game.selectedObjectId = null;
@@ -149,48 +149,56 @@ function frame(now) {
 
 function updateMovement(dt) {
   game.npcPhase += dt * 0.00008;
-  const person = activeCharacter(game);
-  const dx = person.targetX - person.x;
-  const dy = person.targetY - person.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance > 2) {
-    const step = Math.min(distance, dt * 0.22);
-    person.x += dx / distance * step;
-    person.y += dy / distance * step;
-  }
-  const queued = game.queue[0];
-  if (!queued || queued.characterId !== person.id) return;
-  if (queued.phase === "walking" && distance <= 8) {
-    queued.phase = "doing";
-    person.busy = queued.label;
-  }
-  if (queued.phase === "doing") {
-    queued.progress += dt * game.speed / Math.max(900, Math.min(4200, queued.duration * 18));
-    if (queued.progress >= 1) completeQueuedAction(queued);
+  for (const person of game.characters) {
+    const dx = person.targetX - person.x;
+    const dy = person.targetY - person.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 2) {
+      const step = Math.min(distance, dt * 0.22);
+      person.x += dx / distance * step;
+      person.y += dy / distance * step;
+    }
+    const queued = person.queue[0];
+    if (!queued) continue;
+    if (queued.phase === "walking" && distance <= 8) {
+      queued.phase = "doing";
+      person.busy = queued.label;
+    }
+    if (queued.phase === "doing") {
+      queued.progress += dt / Math.max(900, Math.min(4200, queued.duration * 18));
+      if (queued.progress >= 1) completeQueuedAction(person, queued);
+    }
   }
 }
 
-function completeQueuedAction(queued) {
-  const target = sceneObject(game, queued.objectId);
-  if (!target) {
-    game.queue.shift();
-    return;
-  }
-  applyEffect(target);
-  activeCharacter(game).busy = null;
-  game.queue.shift();
+function completeQueuedAction(person, queued) {
+  const target = SCENES[person.location]?.objects.find(item => item.id === queued.objectId);
+  if (target) applyEffect(target, person);
+  person.busy = null;
+  person.queue.shift();
   refreshUI();
 }
 
-function applyEffect(target) {
+function applyEffect(target, character) {
   const effect = target.effect ?? {};
   if (effect.destination) {
-    travelTo(effect.destination);
+    travelCharacter(character, effect.destination);
     return;
   }
   if (effect.firm) {
-    economy = dispatch(economy, { type: "takeJob", firmId: effect.firm });
-    announce(`${activeCharacter(game).name} got the job.`);
+    const firm = economy.firms.find(item => item.id === effect.firm);
+    if (!firm || firm.vacancies <= 0) {
+      announce("No vacancy is available right now.");
+      return;
+    }
+    const oldFirm = economy.firms.find(item => item.id === character.jobFirmId);
+    const workerId = `player:${character.id}`;
+    if (oldFirm) oldFirm.workers = oldFirm.workers.filter(id => id !== workerId);
+    if (!firm.workers.includes(workerId)) firm.workers.push(workerId);
+    firm.vacancies = Math.max(0, firm.vacancies - 1);
+    character.jobFirmId = firm.id;
+    character.wage = Math.round(firm.wage * character.skill * 100) / 100;
+    announce(`${character.name} joined ${firm.name}.`);
   }
   if (effect.good) {
     const before = getPlayer(economy).cash;
@@ -201,37 +209,30 @@ function applyEffect(target) {
     }
   }
   if (effect.work) {
-    const player = getPlayer(economy);
-    const firm = economy.firms.find(item => item.id === player.jobFirmId);
-    if (!firm) {
-      announce("Apply for a job here first.");
+    const firm = economy.firms.find(item => item.id === character.jobFirmId);
+    const venueByFirm = { f1: "market", f2: "power", f3: "cinema", f4: "cafe" };
+    if (!firm || venueByFirm[firm.id] !== character.location) {
+      announce(`${character.name} must work at their employer.`);
       return;
     }
-    const gross = player.wage / 5;
+    const gross = character.wage / 5;
     const tax = gross * economy.policy.taxRate;
-    player.cash += gross - tax;
+    getPlayer(economy).cash += gross - tax;
     firm.cash -= gross;
     economy.stats.governmentBalance += tax;
-    player.employedDays += 1;
+    character.employedDays += 1;
     firm.inventory = Math.min(80, firm.inventory + firm.productivity);
-    announce(`Shift complete. Gross $${gross.toFixed(2)}, tax $${tax.toFixed(2)}.`);
+    announce(`${character.name} finished a shift. Gross $${gross.toFixed(2)}, tax $${tax.toFixed(2)}.`);
   }
   if (effect.borrow) economy = dispatch(economy, { type: "borrow", amount: effect.borrow });
   if (effect.save) economy = dispatch(economy, { type: "save", amount: effect.save });
-  if (effect.policy) {
-    openPolicy();
-    return;
-  }
-  const character = activeCharacter(game);
+  if (effect.policy) { openPolicy(); return; }
   if (effect.hunger) character.needs.hunger = clamp(character.needs.hunger + effect.hunger, 0, 100);
   if (effect.comfort) character.needs.comfort = clamp(character.needs.comfort + effect.comfort, 0, 100);
-  if (effect.energy) character.needs.comfort = clamp(character.needs.comfort + effect.energy, 0, 100);
+  if (effect.energy) character.needs.energy = clamp(character.needs.energy + effect.energy, 0, 100);
   if (effect.joy) character.needs.joy = clamp(character.needs.joy + effect.joy, 0, 100);
-  if (effect.skill) {
-    character.skill = clamp(character.skill + effect.skill, 0.5, 2.2);
-    getPlayer(economy).skill = character.skill;
-  }
-  syncPlayerNeeds();
+  if (effect.skill) character.skill = clamp(character.skill + effect.skill, 0.5, 2.2);
+  syncHouseholdNeeds();
   advanceClock(target.minutes);
   if (!effect.work && !effect.firm) announce(`${character.name} finished ${target.verb.toLowerCase()}.`);
 }
@@ -242,40 +243,49 @@ function advanceClock(minutes) {
   const factor = minutes / 1440;
   for (const character of game.characters) {
     character.needs.hunger = clamp(character.needs.hunger - 28 * factor, 0, 100);
-    character.needs.comfort = clamp(character.needs.comfort - 18 * factor, 0, 100);
+    character.needs.energy = clamp(character.needs.energy - 18 * factor, 0, 100);
     character.needs.joy = clamp(character.needs.joy - 20 * factor, 0, 100);
   }
   if (previous + minutes >= 1440) economy = dispatch(economy, { type: "advanceDay", days: 1 });
-  syncPlayerNeeds();
+  syncHouseholdNeeds();
 }
 
 function travelTo(location) {
+  travelCharacter(activeCharacter(game), location);
+}
+
+function travelCharacter(person, location) {
   if (!SCENES[location]) return;
-  game.location = location;
+  person.location = location;
+  person.queue = [];
+  person.x = 455;
+  person.y = location === "city" ? 300 : 445;
+  person.targetX = person.x;
+  person.targetY = person.y;
+  person.busy = null;
+  if (person.id === game.activeId) {
+    game.location = location;
+    game.selectedObjectId = null;
+    game.hoverId = null;
+    document.querySelector("#interaction").classList.add("hidden");
+    refreshUI();
+  }
+}
+
+function switchCharacter(id) {
+  game.activeId = id;
+  game.location = activeCharacter(game).location;
   game.selectedObjectId = null;
-  game.queue = [];
   game.hoverId = null;
-  game.characters.forEach((person, index) => {
-    person.x = 455 + index * 80;
-    person.y = location === "city" ? 300 + index * 25 : 445 + index * 25;
-    person.targetX = person.x;
-    person.targetY = person.y;
-    person.busy = null;
-  });
   document.querySelector("#interaction").classList.add("hidden");
   refreshUI();
 }
 
-function switchCharacter(id) {
-  const old = activeCharacter(game);
-  old.needs = { ...getPlayer(economy).needs };
-  game.activeId = id;
-  syncPlayerNeeds();
-  refreshUI();
-}
-
-function syncPlayerNeeds() {
-  getPlayer(economy).needs = { ...activeCharacter(game).needs };
+function syncHouseholdNeeds() {
+  const player = getPlayer(economy);
+  for (const need of ["hunger", "comfort", "joy"]) {
+    player.needs[need] = game.characters.reduce((sum, person) => sum + person.needs[need], 0) / game.characters.length;
+  }
 }
 
 function openPolicy() {
@@ -316,14 +326,14 @@ function refreshUI() {
   document.querySelector("#portraits").innerHTML = game.characters.map(character => `
     <button class="portrait ${character.id === game.activeId ? "active" : ""}" data-character="${character.id}">
       <span class="mini-avatar" style="--person:${character.color}">${character.name[0]}</span>
-      <span><strong>${character.name}</strong><small>Skill ${character.skill.toFixed(2)}</small></span>
+      <span><strong>${character.name}</strong><small>${character.location} · ${character.queue[0]?.label ?? "free"}</small></span>
     </button>
   `).join("");
   document.querySelectorAll("[data-character]").forEach(button => button.addEventListener("click", () => switchCharacter(button.dataset.character)));
   const character = activeCharacter(game);
-  document.querySelector("#needs").innerHTML = needBar("Hunger", character.needs.hunger, "#f6bd60") + needBar("Energy", character.needs.comfort, "#43aa8b") + needBar("Fun", character.needs.joy, "#f94144");
-  const firm = economy.firms.find(item => item.id === player.jobFirmId);
-  document.querySelector("#jobCard").innerHTML = `<small>Occupation</small><strong>${firm?.name ?? "Unemployed"}</strong><span>${firm ? `${money(player.wage)}/day` : "Visit a workplace to apply"}</span>`;
+  document.querySelector("#needs").innerHTML = needBar("Hunger", character.needs.hunger, "#f6bd60") + needBar("Energy", character.needs.energy, "#43aa8b") + needBar("Fun", character.needs.joy, "#f94144");
+  const firm = economy.firms.find(item => item.id === character.jobFirmId);
+  document.querySelector("#jobCard").innerHTML = `<small>Occupation</small><strong>${firm?.name ?? "Unemployed"}</strong><span>${firm ? `${money(character.wage)}/week` : "Visit a workplace to apply"}</span>`;
   document.querySelector(".map-button span").textContent = game.location === "city" ? "Go home" : "City map";
   refreshQueue();
   refreshIntel();
@@ -331,13 +341,14 @@ function refreshUI() {
 
 function refreshQueue() {
   const queue = document.querySelector("#queue");
-  if (!game.queue.length) {
-    queue.innerHTML = `<span class="queue-empty">No actions queued</span>`;
+  const person = activeCharacter(game);
+  if (!person.queue.length) {
+    const background = game.characters.find(item => item.id !== person.id && item.queue.length);
+    queue.innerHTML = background ? `<span class="queue-empty">${background.name}: ${background.queue[0].label}</span>` : `<span class="queue-empty">No actions queued</span>`;
     return;
   }
-  queue.innerHTML = game.queue.map((item, index) => `<div class="queue-item ${index === 0 ? "current" : ""}"><span>${index + 1}</span><strong>${item.label}</strong><i style="--progress:${Math.round(item.progress * 100)}%"></i></div>`).join("");
+  queue.innerHTML = person.queue.map((item, index) => `<div class="queue-item ${index === 0 ? "current" : ""}"><span>${index + 1}</span><strong>${item.label}</strong><i style="--progress:${Math.round(item.progress * 100)}%"></i></div>`).join("");
 }
-
 function refreshIntel() {
   document.querySelectorAll("[data-panel]").forEach(button => button.classList.toggle("active", button.dataset.panel === panelMode));
   const content = document.querySelector("#intelContent");
@@ -369,7 +380,7 @@ function drawWorld(now) {
   drawBackdrop(ctx, scene);
   for (const item of scene.objects) drawObject(ctx, item, item.id === game.hoverId, now);
   if (scene.kind === "city") drawNpcs(ctx);
-  [...game.characters].sort((a, b) => a.y - b.y).forEach(person => drawCharacter(ctx, person, person.id === game.activeId, now));
+  game.characters.filter(person => person.location === game.location).sort((a, b) => a.y - b.y).forEach(person => drawCharacter(ctx, person, person.id === game.activeId, now));
 }
 
 function drawBackdrop(ctx, scene) {
@@ -486,12 +497,23 @@ function loadEconomy() {
 function loadGame(state) {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    return saved?.game ?? createGameState(state);
+    const loaded = saved?.game ?? createGameState(state);
+    loaded.schemaVersion = 3;
+    loaded.characters.forEach((person, index) => {
+      person.location ??= loaded.location ?? "home";
+      person.queue ??= (loaded.queue ?? []).filter(item => item.characterId === person.id);
+      person.needs.energy ??= person.needs.comfort ?? (index ? 70 : 76);
+      person.jobFirmId ??= null;
+      person.wage ??= 0;
+      person.employedDays ??= 0;
+    });
+    delete loaded.queue;
+    loaded.location = activeCharacter(loaded).location;
+    return loaded;
   } catch {
     return createGameState(state);
   }
 }
-
 function saveGame() {
   localStorage.setItem(SAVE_KEY, JSON.stringify({ economy, game }));
   announce("Game saved.");
